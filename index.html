@@ -28,7 +28,7 @@ main{position:relative;min-height:0;overflow:hidden}canvas{display:block;width:1
 dialog{border:1px solid var(--line);border-radius:10px;padding:20px;width:min(360px,92vw);color:inherit}dialog::backdrop{background:#1c30486b}dialog h2{font-size:18px;margin:0 0 14px}dialog label{margin-bottom:12px}dialog footer{display:flex;justify-content:flex-end;gap:8px}dialog footer button{padding:8px 13px}
 @media(max-width:850px){header{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:8px 12px}.brand{grid-column:1/-1;font-size:19px}.toolbar{padding-inline:10px;gap:4px}.tool{width:38px}}
 @media(max-width:420px){label{font-size:10px}input{padding:6px}.zoom{right:8px;bottom:8px}#status{bottom:55px;max-width:calc(100% - 25px)}}
-#projectsButton{display:block;color:var(--accent);font-size:13px;padding:5px 0;max-width:220px;text-overflow:ellipsis;overflow:hidden}.brand{min-width:0}#projectList{display:grid;gap:5px;max-height:35vh;overflow:auto;margin:12px 0}#projectList button{text-align:left;background:#edf5f5;padding:10px;overflow-wrap:anywhere}#managerError{color:#963e25}.choices{display:grid;gap:8px;margin-bottom:14px}.choices button,select,textarea{font:inherit;border:1px solid var(--line);border-radius:6px;padding:10px;background:#fafcfd;color:inherit}.choices button{text-align:left}.schematic{display:inline-flex;width:64px;height:25px;border:2px solid var(--accent);margin-right:12px;vertical-align:middle;background:#d8eef4}.schematic i{flex:1}.schematic i+i{border-left:2px solid var(--accent)}textarea{width:100%;resize:vertical}video{width:100%;max-height:45vh}#whatsappBtn{background:#128c7e;display:flex;align-items:center;gap:8px}#whatsappBtn:hover{background:#08756b}#whatsappBtn svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}#shareDialog p{line-height:1.55;overflow-wrap:anywhere}#shareDialog .choices button{white-space:normal}#shareDialog .choices .primary{background:#128c7e;color:white}</style>
+#projectsButton{display:block;color:var(--accent);font-size:13px;padding:5px 0;max-width:220px;text-overflow:ellipsis;overflow:hidden}.brand{min-width:0}#projectList{display:grid;gap:5px;max-height:35vh;overflow:auto;margin:12px 0}#projectList button{text-align:left;background:#edf5f5;padding:10px;overflow-wrap:anywhere}#managerError{color:#963e25}.choices{display:grid;gap:8px;margin-bottom:14px}.choices button,select,textarea{font:inherit;border:1px solid var(--line);border-radius:6px;padding:10px;background:#fafcfd;color:inherit}.choices button{text-align:left}.schematic{display:inline-flex;width:64px;height:25px;border:2px solid var(--accent);margin-right:12px;vertical-align:middle;background:#d8eef4}.schematic i{flex:1}.schematic i+i{border-left:2px solid var(--accent)}textarea{width:100%;resize:vertical}video{width:100%;max-height:45vh}.project-name-row{display:flex;align-items:stretch;min-width:0;border:1px solid #aab8c3;border-radius:5px;background:#fbfcfd;overflow:hidden}.project-name-row:focus-within{outline:2px solid #009490;outline-offset:2px}.project-name-row span{display:flex;align-items:center;background:#e2eeee;color:var(--accent);padding:8px 10px;white-space:nowrap;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums}.project-name-row input{border:0;border-radius:0;outline:none;flex:1}.project-name-row input:focus-visible{outline:none}#whatsappBtn{background:#128c7e;display:flex;align-items:center;gap:8px}#whatsappBtn:hover{background:#08756b}#whatsappBtn svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}#shareDialog p{line-height:1.55;overflow-wrap:anywhere}#shareDialog .choices button{white-space:normal}#shareDialog .choices .primary{background:#128c7e;color:white}</style>
 <header>
   <div class="brand"><b>FRAME</b> STUDIO<button id="projectsButton">პროექტები ▾</button></div>
   <label>სახელი და გვარი<input id="customer" autocomplete="name" maxlength="120"></label>
@@ -48,7 +48,7 @@ dialog{border:1px solid var(--line);border-radius:10px;padding:20px;width:min(36
 <dialog id="photoDialog"><h2>ფოტოს დამატება</h2><div class="choices"><button id="cameraChoice">კამერით გადაღება</button><button id="fileChoice">მოწყობილობიდან არჩევა</button></div><video id="live" playsinline muted autoplay hidden></video><p id="cameraStatus" role="status"></p><footer><button data-close>დახურვა</button><button class="primary" id="shutter" hidden>გადაღება</button></footer></dialog>
 <dialog id="manager" aria-labelledby="managerTitle">
 <h2 id="managerTitle">პროექტები</h2>
-<form id="createProject"><label>ახალი პროექტის სახელი<input id="projectName" maxlength="100" required></label><button class="primary">პროექტის შექმნა</button></form>
+<form id="createProject"><label>ახალი პროექტის სახელი<div class="project-name-row"><span id="projectPrefix" aria-label="ავტომატური პრეფიქსი"></span><input id="projectName" aria-label="პროექტის სახელის გაგრძელება" maxlength="93" placeholder="მაგ. 01 ან ობიექტის სახელი"></div></label><button class="primary">პროექტის შექმნა</button></form>
 <div id="projectList"></div><p id="managerError" role="alert"></p><footer><button id="closeManager">დახურვა</button></footer>
 </dialog>
 <dialog id="quickOpening" aria-labelledby="quickTitle"><h2 id="quickTitle">სექციის გაღება</h2><div class="choices" id="quickChoices"></div><footer><button data-close>დახურვა</button></footer></dialog>
@@ -735,14 +735,25 @@ async function listProjects(){
     b.onclick=()=>activate(record);$('projectList').append(b);
   }
 }
+function projectPrefix(date=new Date()){
+  const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tbilisi',month:'2-digit',year:'2-digit'}).formatToParts(date);
+  return parts.find(p=>p.type==='month').value+parts.find(p=>p.type==='year').value+'-20';
+}
+function projectFullName(suffix,date=new Date()){
+  const prefix=projectPrefix(date),tail=String(suffix||'').trim();
+  if(!tail)return prefix;
+  if(tail.startsWith(prefix))return tail;
+  return prefix+(/^[0-9]/.test(tail)?'':' ')+tail;
+}
+function refreshProjectPrefix(){$('projectPrefix').textContent=projectPrefix()}
 async function manager(){
   if(current&&!await persist())return;
-  $('managerError').textContent='';$('manager').showModal();
+  $('managerError').textContent='';refreshProjectPrefix();$('manager').showModal();
   $('closeManager').hidden=!current;
   try{await listProjects()}catch{$('managerError').textContent='შენახული პროექტები ვერ გაიხსნა.'}
 }
 $('createProject').onsubmit=async e=>{
-  e.preventDefault();const name=$('projectName').value.trim();if(!name)return;
+  e.preventDefault();refreshProjectPrefix();const name=projectFullName($('projectName').value);
   const record={id:crypto.randomUUID(),name,fields:[],shapes:structuredClone(initialShapes)};
   try{await transaction('readwrite',store=>store.add(record));$('projectName').value='';activate(record)}
   catch{$('managerError').textContent='პროექტის შექმნა ვერ მოხერხდა.'}
@@ -751,7 +762,7 @@ $('manager').oncancel=e=>{if(!current)e.preventDefault()};
 $('closeManager').onclick=()=>$('manager').close();
 $('projectsButton').onclick=manager;
 contacts.forEach(id=>$(id).addEventListener('input',persist));
-$('manager').showModal();$('closeManager').hidden=true;
+refreshProjectPrefix();$('manager').showModal();$('closeManager').hidden=true;
 const opening=indexedDB.open('FrameStudioProjects',1);
 opening.onupgradeneeded=()=>opening.result.createObjectStore('projects',{keyPath:'id'});
 opening.onsuccess=async()=>{db=opening.result;try{await listProjects()}catch{$('managerError').textContent='პროექტები ვერ გაიხსნა.'}};
