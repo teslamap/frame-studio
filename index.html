@@ -28,7 +28,7 @@ main{position:relative;min-height:0;overflow:hidden}canvas{display:block;width:1
 dialog{border:1px solid var(--line);border-radius:10px;padding:20px;width:min(360px,92vw);color:inherit}dialog::backdrop{background:#1c30486b}dialog h2{font-size:18px;margin:0 0 14px}dialog label{margin-bottom:12px}dialog footer{display:flex;justify-content:flex-end;gap:8px}dialog footer button{padding:8px 13px}
 @media(max-width:850px){header{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:8px 12px}.brand{grid-column:1/-1;font-size:19px}.toolbar{padding-inline:10px;gap:4px}.tool{width:38px}}
 @media(max-width:420px){label{font-size:10px}input{padding:6px}.zoom{right:8px;bottom:8px}#status{bottom:55px;max-width:calc(100% - 25px)}}
-#projectsButton{display:block;color:var(--accent);font-size:13px;padding:5px 0;max-width:220px;text-overflow:ellipsis;overflow:hidden}.brand{min-width:0}#projectList{display:grid;gap:5px;max-height:35vh;overflow:auto;margin:12px 0}#projectList button{text-align:left;background:#edf5f5;padding:10px;overflow-wrap:anywhere}#managerError{color:#963e25}.choices{display:grid;gap:8px;margin-bottom:14px}.choices button,select,textarea{font:inherit;border:1px solid var(--line);border-radius:6px;padding:10px;background:#fafcfd;color:inherit}.choices button{text-align:left}.schematic{display:inline-flex;width:64px;height:25px;border:2px solid var(--accent);margin-right:12px;vertical-align:middle;background:#d8eef4}.schematic i{flex:1}.schematic i+i{border-left:2px solid var(--accent)}textarea{width:100%;resize:vertical}video{width:100%;max-height:45vh}</style>
+#projectsButton{display:block;color:var(--accent);font-size:13px;padding:5px 0;max-width:220px;text-overflow:ellipsis;overflow:hidden}.brand{min-width:0}#projectList{display:grid;gap:5px;max-height:35vh;overflow:auto;margin:12px 0}#projectList button{text-align:left;background:#edf5f5;padding:10px;overflow-wrap:anywhere}#managerError{color:#963e25}.choices{display:grid;gap:8px;margin-bottom:14px}.choices button,select,textarea{font:inherit;border:1px solid var(--line);border-radius:6px;padding:10px;background:#fafcfd;color:inherit}.choices button{text-align:left}.schematic{display:inline-flex;width:64px;height:25px;border:2px solid var(--accent);margin-right:12px;vertical-align:middle;background:#d8eef4}.schematic i{flex:1}.schematic i+i{border-left:2px solid var(--accent)}textarea{width:100%;resize:vertical}video{width:100%;max-height:45vh}#whatsappBtn{background:#128c7e;display:flex;align-items:center;gap:8px}#whatsappBtn:hover{background:#08756b}#whatsappBtn svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}#shareDialog p{line-height:1.55;overflow-wrap:anywhere}#shareDialog .choices button{white-space:normal}#shareDialog .choices .primary{background:#128c7e;color:white}</style>
 <header>
   <div class="brand"><b>FRAME</b> STUDIO<button id="projectsButton">პროექტები ▾</button></div>
   <label>სახელი და გვარი<input id="customer" autocomplete="name" maxlength="120"></label>
@@ -52,6 +52,17 @@ dialog{border:1px solid var(--line);border-radius:10px;padding:20px;width:min(36
 <div id="projectList"></div><p id="managerError" role="alert"></p><footer><button id="closeManager">დახურვა</button></footer>
 </dialog>
 <dialog id="quickOpening" aria-labelledby="quickTitle"><h2 id="quickTitle">სექციის გაღება</h2><div class="choices" id="quickChoices"></div><footer><button data-close>დახურვა</button></footer></dialog>
+<dialog id="shareDialog" aria-labelledby="shareTitle">
+  <h2 id="shareTitle">WhatsApp-ზე გაგზავნა</h2>
+  <p id="shareFilename"></p>
+  <p id="shareHelp" role="status"></p>
+  <div class="choices">
+    <button type="button" id="nativeShare" class="primary" hidden>გაზიარება — აირჩიე WhatsApp</button>
+    <button type="button" id="shareDownload">PDF-ის ჩამოტვირთვა</button>
+    <button type="button" id="shareWeb">WhatsApp-ის გახსნა</button>
+  </div>
+  <footer><button type="button" data-close>დახურვა</button></footer>
+</dialog>
 <dialog id="properties">
   <form method="dialog" id="propertyForm">
     <h2>ზომები და გაღება</h2>
@@ -121,7 +132,7 @@ $('toolbar').append(Object.assign(document.createElement('span'),{className:'spa
 button('undo','გაუქმება',()=>history(false));
 button('redo','გამეორება',()=>history(true));
 const save=document.createElement('button');
-save.className='primary';save.textContent='PDF ექსპორტი';save.onclick=exportPdf;$('toolbar').append(save);
+save.id='whatsappBtn';save.type='button';save.className='primary';save.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.7a8.5 8.5 0 0 1-12.6 7.5L3.4 20.5l1.3-4.4a8.5 8.5 0 1 1 15.8-4.4Z"/><path d="M8.2 7.3c-.9.2-1.5 1.2-1 2.8.8 2.5 3.2 4.9 5.7 5.7 1.6.5 2.6-.1 2.8-1l.2-1.1-2.6-1.2-.9 1c-1.6-.8-2.5-1.7-3.3-3.3l1-.9-1.2-2.6z"/></svg><span>WhatsApp-ზე გაგზავნა</span>';save.onclick=sharePdf;$('toolbar').append(save);
 let sectionCount=1,noteTarget=null;
 for(const count of [1,2,3]){
   const b=document.createElement('button');
@@ -632,9 +643,30 @@ function pdfDocument(jpeg,w,h){
   append('trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+start+'\n%%EOF\n');
   return new Blob(chunks,{type:'application/pdf'});
 }
-async function exportPdf(){
-  if(!shapes.length){notify('ნახაზი ცარიელია');return}
-  const filename=current.name;
+let pendingShare=null,sharing=false;
+const shareDialog=$('shareDialog'),nativeShare=$('nativeShare'),shareHelp=$('shareHelp');
+function supportsFileShare(file){
+  try{return typeof navigator.share==='function'&&typeof navigator.canShare==='function'&&navigator.canShare({files:[file]})}catch{return false}
+}
+async function sendPreparedPdf(){
+  const file=pendingShare;
+  if(!file||sharing||!supportsFileShare(file))return;
+  sharing=true;nativeShare.disabled=true;
+  try{
+    await navigator.share({files:[file]});
+    if(shareDialog.open)shareDialog.close();
+    notify('PDF გადაეცა გაზიარების აპლიკაციას');
+  }catch(err){
+    if(shareDialog.open)shareHelp.textContent=err?.name==='AbortError'?'გაზიარება გაუქმდა. შეგიძლია ხელახლა სცადო.':'გაზიარება ვერ გაიხსნა. სცადე ხელახლა ან ჩამოტვირთე PDF და მიამაგრე WhatsApp-ში.';
+  }finally{sharing=false;nativeShare.disabled=false}
+}
+nativeShare.onclick=sendPreparedPdf;
+$('shareDownload').onclick=()=>{if(pendingShare){download(pendingShare,pendingShare.name);shareHelp.textContent='PDF ჩამოტვირთულია. გახსენი WhatsApp, აირჩიე ჩატი და მიამაგრე ფაილი.'}};
+$('shareWeb').onclick=()=>{window.open('https://web.whatsapp.com/','_blank','noopener,noreferrer')};
+shareDialog.addEventListener('close',()=>{pendingShare=null});
+async function sharePdf(){
+  if(!current||!shapes.length){notify('ნახაზი ცარიელია');return}
+  const projectId=current.id,filename=(current.name||'FRAME Studio').replace(/[\\/:*?"<>|\x00-\x1f]/g,'_')+'.pdf';
   save.disabled=true;
   try{
     await Promise.all(shapes.filter(s=>s.type==='photo').map(s=>cachedImage(s.source).decode()));
@@ -661,7 +693,14 @@ async function exportPdf(){
     shapes.forEach(shape=>paint(c,shape));
     const image=await new Promise(resolve=>sheet.toBlob(resolve,'image/jpeg',.96));
     const pdf=pdfDocument(new Uint8Array(await image.arrayBuffer()),sheet.width,sheet.height);
-    download(pdf,filename+'.pdf');
+    if(current?.id!==projectId)return;
+    pendingShare=new File([pdf],filename,{type:'application/pdf'});
+    const supported=supportsFileShare(pendingShare);
+    $('shareFilename').textContent=filename;
+    nativeShare.hidden=!supported;nativeShare.style.display=supported?'':'none';
+    shareHelp.textContent=supported?'აირჩიე WhatsApp გაზიარების მენიუში და შემდეგ ადრესატი.':'ამ ბრაუზერში ფაილის პირდაპირი გაზიარება მიუწვდომელია. ჩამოტვირთე PDF, გახსენი WhatsApp და მიამაგრე ფაილი ჩატში.';
+    shareDialog.showModal();
+    if(supported&&navigator.userActivation?.isActive!==false)await sendPreparedPdf();
   }catch{notify('PDF-ის შექმნა ვერ მოხერხდა')}finally{save.disabled=false}
 }
 let db,current;
