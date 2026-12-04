@@ -558,7 +558,7 @@ function end(e){
   }
   if(g.mode==='pencil'){
     const tip=pencilNode(world(screen(e)));
-    if(tip.x!==g.start.x||tip.y!==g.start.y){checkpoint();selected=shapes.push(segment(g.start,tip))-1;setTool('select');}
+    if(tip.x!==g.start.x||tip.y!==g.start.y){checkpoint();selected=shapes.push(segment(g.start,tip))-1;}
     render();return;
   }
   if(g.mode==='pending')tap(g.p,g.index);
