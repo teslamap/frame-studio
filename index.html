@@ -923,7 +923,7 @@ $('cloudForm').onsubmit=async e=>{
   e.preventDefault();if(cloudRunning)return;
   const token=$('cloudToken').value.trim();if(!token)return;
   $('cloudConnect').disabled=true;$('cloudError').textContent='მოწმდება…';cloudToken=token;
-  try{if(!db)throw Error('ადგილობრივი საცავი ჯერ არ არის მზად');await cloudList();$('cloudNow').hidden=false;$('cloudDialog').close();await runCloud();}
+  try{await waitForLocalDB();await cloudList();$('cloudNow').hidden=false;$('cloudDialog').close();await runCloud();}
   catch(err){cloudToken='';$('cloudNow').hidden=true;$('cloudError').textContent=cloudErrorText(err);cloudStatus('ლოკალური საცავი');}
   finally{$('cloudConnect').disabled=false;}
 };
@@ -1028,10 +1028,42 @@ function handles(){const s=shapes[selected];if(tool!=='select'||!s||s.locked||s.
 function alignMove(g,mx,my){g.guides=[];if(!g.origins.length)return{x:mx,y:my};const o=g.origins[0],s=shapes[o.i],ids=new Set(g.origins.map(o=>o.i));for(const axis of ['x','y']){const dim=axis==='x'?'w':'h',base=o[axis]+(axis==='x'?mx:my);let best=8/zoom,delta=0,guide;for(const [i,t] of shapes.entries()){if(ids.has(i))continue;for(const a of [0,.5,1])for(const b of [0,.5,1]){const target=t[axis]+b*t[dim],d=target-(base+a*s[dim]);if(Math.abs(d)<best){best=Math.abs(d);delta=d;guide=target;}}}if(guide!==undefined){g.guides.push({axis,guide});if(axis==='x')mx+=delta;else my+=delta;}}return{x:mx,y:my};}function drawGuides(){ctx.save();ctx.strokeStyle='#00a58c';ctx.lineWidth=1/zoom;ctx.setLineDash([5/zoom,4/zoom]);for(const g of gesture?.guides||[]){if(g.axis==='x')line(ctx,g.guide,0,g.guide,PAPER.h);else line(ctx,0,g.guide,PAPER.w,g.guide);}ctx.restore();}
 const more=document.createElement('dialog');more.innerHTML='<h2>დამატებითი ხელსაწყოები</h2><div class="choices"><button id="numberAll">ავტომატური ნუმერაცია</button><button id="calcAll">ფართობი / პერიმეტრი</button><button id="saveTemplate">შაბლონის შენახვა</button><button id="loadTemplate">შაბლონის ჩასმა</button><button id="fullScreen">სრული ეკრანი</button><button id="groupAll">დაჯგუფება / დაშლა</button><button id="closeMore">დახურვა</button></div>';document.body.append(more);$('moreTools').onclick=()=>more.showModal();$('closeMore').onclick=()=>more.close();$('numberAll').onclick=()=>{checkpoint();let n=0;for(const s of shapes)if(['window','door'].includes(s.type))s.number=++n;more.close();render();};$('calcAll').onclick=()=>{const items=pages.flat().filter(s=>['window','door'].includes(s.type));const a=items.reduce((v,s)=>v+s.widthMm*s.heightMm/1e6,0),p=items.reduce((v,s)=>v+2*(s.widthMm+s.heightMm)/1000,0);alert('ფართობი: '+a.toFixed(2)+' მ²\nგარე პერიმეტრი: '+p.toFixed(2)+' მ');};$('saveTemplate').onclick=()=>{try{localStorage.setItem('garanti-paper-test-template',JSON.stringify(chosen().map(i=>shapes[i])));notify('შაბლონი შენახულია');more.close();}catch{notify('შენახვა ვერ მოხერხდა');}};$('loadTemplate').onclick=()=>{try{clipboard=JSON.parse(localStorage.getItem('garanti-paper-test-template')||'[]');pasteSelection();more.close();}catch{notify('შაბლონი ვერ გაიხსნა');}};$('fullScreen').onclick=()=>{more.close();if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen?.();};$('groupAll').onclick=()=>{const ids=chosen();if(!ids.length)return;checkpoint();const id=shapes[ids[0]].groupId;const key=id&&ids.every(i=>shapes[i].groupId===id)?null:Date.now().toString();ids.forEach(i=>shapes[i].groupId=key);more.close();render();};
 $('manager').showModal();$('closeManager').hidden=true;
-const opening=indexedDB.open('GarantiPaperExperiment2026',2);
-opening.onupgradeneeded=()=>{const d=opening.result;if(!d.objectStoreNames.contains('projects'))d.createObjectStore('projects',{keyPath:'id'});if(!d.objectStoreNames.contains('cloudMeta'))d.createObjectStore('cloudMeta',{keyPath:'id'});};
-opening.onsuccess=async()=>{db=opening.result;try{await listProjects()}catch{$('managerError').textContent='პროექტები ვერ გაიხსნა.'}};
-opening.onerror=()=>{$('managerError').textContent='ბრაუზერში პროექტების შენახვა მიუწვდომელია.'};
+let localDBState='opening',localDBMessage='',localDBRequest=null;
+const createProjectButton=$('createProject').querySelector('button');
+function setLocalDBState(state,message=''){
+  localDBState=state;localDBMessage=message;
+  createProjectButton.disabled=state!=='ready';
+  $('managerError').textContent=message;
+  if(state!=='ready')cloudStatus(state==='blocked'?'საცავის განახლება დაბლოკილია':state==='opening'?'საცავი იტვირთება…':'საცავის შეცდომა');
+}
+function openLocalDB(){
+  if(localDBRequest)return;
+  setLocalDBState('opening','ადგილობრივი საცავი იტვირთება…');
+  let opening;
+  try{opening=indexedDB.open('GarantiPaperExperiment2026',2);localDBRequest=opening;}
+  catch(e){setLocalDBState('error','ბრაუზერის საცავი მიუწვდომელია: '+e.name);return;}
+  opening.onupgradeneeded=()=>{const d=opening.result;if(!d.objectStoreNames.contains('projects'))d.createObjectStore('projects',{keyPath:'id'});if(!d.objectStoreNames.contains('cloudMeta'))d.createObjectStore('cloudMeta',{keyPath:'id'});};
+  opening.onblocked=()=>setLocalDBState('blocked','დახურე GARANTI Studio-ს ყველა სხვა ჩანართი და ფანჯარა. საცავის განახლება ავტომატურად გაგრძელდება. მონაცემები არ წაშალო.');
+  opening.onsuccess=async()=>{
+    localDBRequest=null;db=opening.result;
+    db.onversionchange=()=>{db.close();db=null;setLocalDBState('error','საცავი განახლდა სხვა ჩანართში. განაახლე გვერდი (Ctrl+F5).');};
+    db.onclose=()=>{db=null;setLocalDBState('error','ბრაუზერის საცავი დაიხურა. განაახლე გვერდი.');};
+    setLocalDBState('ready');cloudStatus(cloudToken?'GitHub დაკავშირებულია':'ლოკალური საცავი');
+    try{await listProjects()}catch{$('managerError').textContent='პროექტები ვერ გაიხსნა.'}
+  };
+  opening.onerror=()=>{localDBRequest=null;setLocalDBState('error','ბრაუზერის საცავი ვერ გაიხსნა ('+(opening.error?.name||'უცნობი შეცდომა')+'). განაახლე გვერდი. მონაცემები არ წაშალო.');};
+}
+async function waitForLocalDB(){
+  if(db)return;
+  if(localDBState==='error')throw Error(localDBMessage);
+  const deadline=Date.now()+12000;
+  while(!db){
+    if(localDBState==='blocked'||localDBState==='error')throw Error(localDBMessage);
+    if(Date.now()>deadline)throw Error('საცავის გახსნა ჭიანურდება. დახურე GARANTI Studio-ს სხვა ჩანართები და განაახლე გვერდი.');
+    await new Promise(resolve=>setTimeout(resolve,150));
+  }
+}
+openLocalDB();
 new ResizeObserver(render).observe(canvas);
 fit();
 </script>
