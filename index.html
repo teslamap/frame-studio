@@ -412,7 +412,7 @@ function drawLetterhead(c,fields,page,total,withGrid=true){
   c.strokeStyle='#b9c6d2';c.lineWidth=.65;c.strokeRect(a.x,a.y,a.w,a.h);
   c.fillStyle='#2d4569';c.font='600 10px system-ui';c.fillText('www.garantigroup.ge',24,791);c.fillText('info@garantigroup.ge',24,809);
   c.font='10px system-ui';c.fillText('+995 598 12 30 30',237,791);c.fillText('+995 598 14 38 38',237,809);
-  c.fillText('ბათუმი  •  თბილისი',435,791);c.textAlign='right';c.font='9px system-ui';c.fillText('ფურცელი '+page+' / '+total,571,824);c.restore();
+  c.fillText('ბათუმი, ჭავჭავაძის 72',435,791,136);c.fillText('თბილისი, ისაკიანის 1',435,809,136);c.textAlign='right';c.font='9px system-ui';c.fillText('ფურცელი '+page+' / '+total,571,824);c.restore();
 }
 function fieldValues(){return Object.fromEntries(contacts.map(id=>[id,$(id).value]));}
 function positionPaperFields(){const el=$('paperFields');el.hidden=!current;el.style.transform='translate('+offset.x+'px,'+offset.y+'px) scale('+zoom+')';}
