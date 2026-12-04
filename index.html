@@ -66,7 +66,7 @@ dialog{border:1px solid var(--line);border-radius:10px;padding:20px;width:min(36
 <dialog id="lineDialog" aria-labelledby="lineTitle">
   <form method="dialog" id="lineForm">
     <h2 id="lineTitle">ხაზის ზომა</h2>
-    <label>ზომა (მმ)<input id="lineSize" type="number" inputmode="decimal" min="0.1" max="1000000" step="any" placeholder="მაგ. 1200"></label>
+    <label>ზომა (მმ)<input id="lineSize" type="text" inputmode="text" maxlength="40" placeholder="მაგ. 1200 ან 1015-1025" autocomplete="off"></label>
     <footer><button type="button" data-close>გაუქმება</button><button class="primary" type="submit">გამოყენება</button></footer>
   </form>
 </dialog>
@@ -277,16 +277,26 @@ function segment(a,b,mode='pencil'){
   else if(mode==='doubleArrow')s.arrow='both';
   return s;
 }
+function parseLineSize(raw){
+  const clean=String(raw).trim().replace(/[–—−]/g,'-').replace(/,/g,'.');
+  if(!clean)return null;
+  const match=clean.match(/^(\d+(?:\.\d+)?)(?:\s*-\s*(\d+(?:\.\d+)?))?$/);
+  if(!match)return undefined;
+  const a=Number(match[1]),b=match[2]===undefined?null:Number(match[2]);
+  if(!Number.isFinite(a)||a<=0||a>1000000||(b!==null&&(!Number.isFinite(b)||b<a||b>1000000)))return undefined;
+  return b===null?a:a+'-'+b;
+}
+$('lineSize').addEventListener('input',()=>$('lineSize').setCustomValidity(''));
 let lineTarget=null;
 function editLine(s){
   if(!s||s.type!=='line')return;
-  lineTarget=s;$('lineSize').value=s.sizeMm??'';$('lineDialog').showModal();
+  lineTarget=s;$('lineSize').setCustomValidity('');$('lineSize').value=s.sizeMm??'';$('lineDialog').showModal();
 }
 $('lineForm').onsubmit=e=>{
   const target=lineTarget,raw=$('lineSize').value.trim();
   if(!target||!shapes.includes(target)){e.preventDefault();$('lineDialog').close();return;}
-  const value=raw===''?null:Number(raw);
-  if(value!==null&&(!Number.isFinite(value)||value<=0||value>1000000)){e.preventDefault();return;}
+  const value=parseLineSize(raw);
+  if(value===undefined){e.preventDefault();$('lineSize').setCustomValidity('ჩაწერე ზომა ან შუალედი, მაგალითად 1015-1025');$('lineSize').reportValidity();return;}
   if((target.sizeMm??null)!==value){checkpoint();if(value===null)delete target.sizeMm;else target.sizeMm=value;render();}
 };
 $('lineDialog').addEventListener('close',()=>{lineTarget=null;});
