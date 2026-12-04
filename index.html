@@ -78,7 +78,8 @@ const canvas = $('board'), ctx = canvas.getContext('2d');
 const imageCache = new Map();
 const contacts = ['customer','address','phone'];
 const unit = 4;
-const initialShapes = [{type:'window',x:0,y:0,w:600,h:360,widthMm:2400,heightMm:1450,dividers:[.29,.71],swing:true}];
+const PAPER={x:0,y:0,w:595,h:842}; // A4 portrait, points
+const initialShapes = [];
 let shapes=structuredClone(initialShapes);
 let selected = -1, tool = 'select', gesture, statusTimer;
 let group=new Set(), clipboard=[];
@@ -323,16 +324,24 @@ function cellSize(){
   return step;
 }
 function drawGrid(W,H){
-  const spacing=cellSize()*zoom;
-  ctx.fillStyle='#fafcfe';ctx.fillRect(0,0,W,H);
-  for(const major of [false,true]){
-    const step=spacing*(major?5:1);
-    const start=n=>((n%step)+step)%step;
-    ctx.beginPath();
-    for(let x=start(offset.x);x<=W;x+=step){ctx.moveTo(x,0);ctx.lineTo(x,H)}
-    for(let y=start(offset.y);y<=H;y+=step){ctx.moveTo(0,y);ctx.lineTo(W,y)}
-    ctx.strokeStyle=major?'#b6cce0':'#dbe7f1';ctx.lineWidth=1;ctx.stroke();
+  const px=offset.x+PAPER.x*zoom,py=offset.y+PAPER.y*zoom,pw=PAPER.w*zoom,ph=PAPER.h*zoom;
+  ctx.fillStyle='#d7e0e8';ctx.fillRect(0,0,W,H);
+  ctx.save();ctx.shadowColor='#24384d24';ctx.shadowBlur=10;ctx.shadowOffsetY=3;
+  ctx.fillStyle='#fbfcfe';ctx.fillRect(px,py,pw,ph);ctx.restore();
+  const left=Math.max(0,px),top=Math.max(0,py),right=Math.min(W,px+pw),bottom=Math.min(H,py+ph);
+  if(right>left&&bottom>top){
+    ctx.save();ctx.beginPath();ctx.rect(px,py,pw,ph);ctx.clip();
+    for(const major of [false,true]){
+      const step=cellSize()*zoom*(major?5:1);
+      const first=(n,origin)=>origin+Math.ceil((n-origin)/step)*step;
+      ctx.beginPath();
+      for(let x=first(left,offset.x);x<=right;x+=step){ctx.moveTo(x,top);ctx.lineTo(x,bottom)}
+      for(let y=first(top,offset.y);y<=bottom;y+=step){ctx.moveTo(left,y);ctx.lineTo(right,y)}
+      ctx.strokeStyle=major?'#c2ced8':'#e2e9ef';ctx.lineWidth=1;ctx.stroke();
+    }
+    ctx.restore();
   }
+  ctx.strokeStyle='#a7b6c3';ctx.lineWidth=1.2;ctx.strokeRect(px,py,pw,ph);
 }
 function placement(x,y,w,h,skip=-1){
   const step=cellSize(),snap=n=>Math.round(n/step)*step;
@@ -377,12 +386,12 @@ function render(){
   $('tool-paste').disabled=!clipboard.length;
 }
 function bounds(){
-  if(!shapes.length)return {x:0,y:0,w:600,h:360};
-  const x=Math.min(...shapes.map(s=>s.x-46)),y=Math.min(...shapes.map(s=>s.y-48));
-  return {x,y,w:Math.max(...shapes.map(s=>s.x+s.w+16))-x,h:Math.max(...shapes.map(s=>s.y+s.h+16))-y};
+  const x=Math.min(PAPER.x,...shapes.map(s=>s.x-46)),y=Math.min(PAPER.y,...shapes.map(s=>s.y-48));
+  return {x,y,w:Math.max(PAPER.x+PAPER.w,...shapes.map(s=>s.x+s.w+16))-x,h:Math.max(PAPER.y+PAPER.h,...shapes.map(s=>s.y+s.h+16))-y};
 }
 function fit(){
   const {x,y,w,h}=bounds(),W=canvas.clientWidth,H=canvas.clientHeight;
+  if(!W||!H)return;
   zoom=Math.max(.05,Math.min((W-36)/w,(H-36)/h,1.5));
   offset={x:(W-w*zoom)/2-x*zoom,y:(H-h*zoom)/2-y*zoom};render();
 }
@@ -619,7 +628,7 @@ function download(blob,name){
   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
-// Embed the rendered sheet in a single A4 landscape PDF, entirely offline.
+// Embed the rendered sheet in a single A4 portrait PDF, entirely offline.
 function pdfDocument(jpeg,w,h){
   const chunks=[],offsets=[0],encoder=new TextEncoder();
   let length=0;
@@ -631,11 +640,11 @@ function pdfDocument(jpeg,w,h){
   append('%PDF-1.4\n');
   object(1,'<< /Type /Catalog /Pages 2 0 R >>');
   object(2,'<< /Type /Pages /Count 1 /Kids [3 0 R] >>');
-  object(3,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /XObject << /Sheet 4 0 R >> >> /Contents 5 0 R >>');
+  object(3,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Sheet 4 0 R >> >> /Contents 5 0 R >>');
   offsets[4]=length;
   append('4 0 obj\n<< /Type /XObject /Subtype /Image /Width '+w+' /Height '+h+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpeg.length+' >>\nstream\n');
   append(jpeg);append('\nendstream\nendobj\n');
-  const draw='q 842 0 0 595 0 0 cm /Sheet Do Q';
+  const draw='q 595 0 0 842 0 0 cm /Sheet Do Q';
   object(5,'<< /Length '+draw.length+' >>\nstream\n'+draw+'\nendstream');
   const start=length;
   append('xref\n0 6\n0000000000 65535 f \n');
@@ -670,10 +679,10 @@ async function sharePdf(){
   save.disabled=true;
   try{
     await Promise.all(shapes.filter(s=>s.type==='photo').map(s=>cachedImage(s.source).decode()));
-    const sheet=document.createElement('canvas');sheet.width=2526;sheet.height=1785;
+    const sheet=document.createElement('canvas');sheet.width=1785;sheet.height=2526;
     const c=sheet.getContext('2d');
-    c.scale(3,3);c.fillStyle='white';c.fillRect(0,0,842,595);
-    c.fillStyle='#075858';c.font='bold 20px system-ui';c.fillText(current.name,24,35,790);
+    c.scale(3,3);c.fillStyle='white';c.fillRect(0,0,PAPER.w,PAPER.h);
+    c.fillStyle='#075858';c.font='bold 20px system-ui';c.fillText(current.name,24,35,PAPER.w-48);
     const fields=['სახელი და გვარი','მისამართი','ტელეფონის ნომერი'];
     let y=60;
     contacts.forEach((id,i)=>{
@@ -681,14 +690,14 @@ async function sharePdf(){
       const text=fields[i]+' — '+($(id).value.trim()||'—');
       let row='';
       for(const ch of text){
-        if(c.measureText(row+ch).width>785){c.fillText(row,24,y);y+=17;row=''}
+        if(c.measureText(row+ch).width>PAPER.w-48){c.fillText(row,24,y);y+=17;row=''}
         row+=ch;
       }
       c.fillText(row,24,y);y+=19;
     });
-    const box=bounds(),available=595-y-36;
-    const factor=Math.min(790/box.w,available/box.h);
-    c.translate((842-box.w*factor)/2,y+10+(available-box.h*factor)/2);
+    const box=bounds(),available=Math.max(1,PAPER.h-y-36);
+    const factor=Math.min((PAPER.w-48)/box.w,available/box.h);
+    c.translate((PAPER.w-box.w*factor)/2,y+10+(available-box.h*factor)/2);
     c.scale(factor,factor);c.translate(-box.x,-box.y);
     shapes.forEach(shape=>paint(c,shape));
     const image=await new Promise(resolve=>sheet.toBlob(resolve,'image/jpeg',.96));
