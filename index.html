@@ -787,6 +787,7 @@ async function deletePage(i){
 }
 function transaction(mode,action){
   return new Promise((resolve,reject)=>{
+    if(!db){reject(Error('საცავი მიუწვდომელია'));return;}
     const tx=db.transaction('projects',mode),request=action(tx.objectStore('projects'));
     tx.oncomplete=()=>resolve(request.result);tx.onabort=()=>reject(tx.error);
   });
@@ -892,22 +893,44 @@ $('manager').showModal();$('closeManager').hidden=true;
 const createProjectButton=$('createProject').querySelector('button');
 createProjectButton.disabled=true;
 $('managerError').textContent='ადგილობრივი საცავი იტვირთება…';
+const MIGRATION_KEY='garanti-local-migration-v1';
+function importLegacyProjects(){
+  let legacy;
+  try{if(localStorage.getItem(MIGRATION_KEY)==='done')return;legacy=indexedDB.open('GarantiPaperExperiment2026');}catch{return;}
+  legacy.onupgradeneeded=()=>legacy.transaction.abort();
+  legacy.onsuccess=()=>{
+    const old=legacy.result;
+    if(!old.objectStoreNames.contains('projects')){old.close();return;}
+    const tx=old.transaction('projects','readonly'),req=tx.objectStore('projects').getAll();
+    tx.oncomplete=async()=>{
+      old.close();if(!db)return;
+      try{
+        await new Promise((resolve,reject)=>{
+          const write=db.transaction('projects','readwrite'),store=write.objectStore('projects');
+          for(const record of req.result){const read=store.get(record.id);read.onsuccess=()=>{if(!read.result)store.add(record);};}
+          write.oncomplete=resolve;write.onabort=()=>reject(write.error);
+        });
+        try{localStorage.setItem(MIGRATION_KEY,'done');}catch{}
+        if($('manager').open)await listProjects();
+      }catch{}
+    };
+    tx.onabort=()=>old.close();
+  };
+}
 function openLocalProjects(){
   let opening;
-  // Open the existing database at its current version (1 or 2). No upgrade or deletion.
-  try{opening=indexedDB.open('GarantiPaperExperiment2026');}
+  try{opening=indexedDB.open('GarantiStudioLocal2026',1);}
   catch(e){$('managerError').textContent='ბრაუზერის საცავი მიუწვდომელია: '+e.name;return;}
-  const watchdog=setTimeout(()=>{if(!db)$('managerError').textContent='საცავის გახსნა ჭიანურდება. დახურე სხვა ჩანართები და განაახლე გვერდი. მონაცემები არ წაშალო.';},6000);
   opening.onupgradeneeded=()=>{const d=opening.result;if(!d.objectStoreNames.contains('projects'))d.createObjectStore('projects',{keyPath:'id'});};
-  opening.onblocked=()=>{$('managerError').textContent='საცავი დაბლოკილია. დახურე GARANTI Studio-ს სხვა ჩანართები.';};
   opening.onsuccess=async()=>{
-    clearTimeout(watchdog);db=opening.result;
+    db=opening.result;
     db.onversionchange=()=>{db.close();db=null;createProjectButton.disabled=true;$('managerError').textContent='საცავი შეიცვალა. განაახლე გვერდი.';};
     db.onclose=()=>{db=null;createProjectButton.disabled=true;$('managerError').textContent='საცავი დაიხურა. განაახლე გვერდი.';};
-    try{await listProjects();createProjectButton.disabled=false;$('managerError').textContent='';}
+    try{await listProjects();createProjectButton.disabled=false;$('managerError').textContent='';importLegacyProjects();}
     catch(e){$('managerError').textContent='პროექტები ვერ გაიხსნა: '+(e.name||'შეცდომა');}
   };
-  opening.onerror=()=>{clearTimeout(watchdog);$('managerError').textContent='საცავი ვერ გაიხსნა: '+(opening.error?.name||'შეცდომა')+'. მონაცემები არ წაშალო.';};
+  opening.onerror=()=>{$('managerError').textContent='საცავი ვერ გაიხსნა: '+(opening.error?.name||'შეცდომა');};
+  opening.onblocked=()=>{$('managerError').textContent='ახალი საცავი დაბლოკილია. განაახლე გვერდი.';};
 }
 openLocalProjects();
 new ResizeObserver(render).observe(canvas);
