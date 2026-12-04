@@ -62,9 +62,8 @@ header{display:flex!important;align-items:center!important;justify-content:space
 <dialog id="manager" aria-labelledby="managerTitle">
 <h2 id="managerTitle">პროექტები</h2>
 <form id="createProject"><label>ახალი პროექტის სახელი<input id="projectName" maxlength="100" required></label><button class="primary">პროექტის შექმნა</button></form>
-<div id="projectList"></div><div style="border-top:1px solid #d8e0e6;margin-top:10px;padding-top:10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><button id="cloudSettings" type="button" style="border:1px solid #d8e0e6;padding:7px 10px">☁ GitHub</button><button id="cloudNow" type="button" hidden style="border:1px solid #d8e0e6;padding:7px 10px">განახლება ↻</button><small id="cloudStatus" role="status" style="flex:1;min-width:100px;color:#075858;overflow-wrap:anywhere">ლოკალური საცავი</small></div><p id="managerError" role="alert"></p><footer><button id="closeManager">დახურვა</button></footer>
+<div id="projectList"></div><p id="managerError" role="alert"></p><footer><button id="closeManager">დახურვა</button></footer>
 </dialog>
-<dialog id="cloudDialog"><h2>GitHub სინქრონიზაცია</h2><p>დახურული საცავი: teslamap/garanti-projects</p><form id="cloudForm"><label>GitHub ტოკენი<input id="cloudToken" type="password" autocomplete="off" spellcheck="false" required></label><p style="font-size:12px;line-height:1.5">ტოკენი ინახება მხოლოდ მიმდინარე გვერდის მეხსიერებაში. გვერდის ხელახლა გახსნისას შეიყვანე თავიდან. დაკავშირებისას ადგილობრივი პროექტები აიტვირთება დახურულ საცავში.</p><p id="cloudError" role="alert" style="color:#963e25"></p><footer><button type="button" id="cloudDisconnect">გათიშვა</button><button type="button" id="cloudClose">დახურვა</button><button class="primary" id="cloudConnect">დაკავშირება</button></footer></form></dialog>
 <dialog id="quickOpening" aria-labelledby="quickTitle"><h2 id="quickTitle">სექციის გაღება</h2><div class="choices" id="quickChoices"></div><footer><button data-close>დახურვა</button></footer></dialog>
 <dialog id="properties">
   <form method="dialog" id="propertyForm">
@@ -763,10 +762,10 @@ function confirmDelete(title,message){return new Promise(resolve=>{let accepted=
 async function deleteProject(record){
  if(deleteBusy)return;deleteBusy=true;
  try{
-  if(!await confirmDelete('პროექტის წაშლა','წავშალოთ პროექტი „'+record.name+'“ ყველა ფურცელთან ერთად? მოქმედება შეუქცევადია. GitHub-ის ძველ კომიტებში მონაცემები შესაძლოა დარჩეს.'))return;
+  if(!await confirmDelete('პროექტის წაშლა','წავშალოთ პროექტი „'+record.name+'“ ყველა ფურცელთან ერთად? მოქმედება შეუქცევადია.'))return;
   const active=current?.id===record.id;
   if(active&&!await persist())return;
-  await localChange(null,record.id,true);
+  await transaction('readwrite',store=>store.delete(record.id));
   if(active){closeInlineDimension();current=null;pages=[[]];pageIndex=0;shapes=pages[0];past=[];future=[];clipboard=[];selectGroup([]);lastTap=null;contacts.forEach(id=>$(id).value='');$('projectsButton').textContent='პროექტები ▾';$('closeManager').hidden=true;setTool('select');pageLabel();fit();}
   await listProjects();notify('პროექტი წაიშალა');
  }catch(e){$('managerError').textContent='პროექტის წაშლა ვერ მოხერხდა.';}finally{deleteBusy=false;}
@@ -793,159 +792,11 @@ function transaction(mode,action){
   });
 }
 
-const CLOUD_ROOT='https://api.github.com/repos/teslamap/garanti-projects';
-let cloudToken='',cloudRunning=false,cloudTimer=null,cloudBranch='main',cloudAgain=false;
-let directMode=false;const directRecords=new Map(),directMeta=new Map();
-function directReady(){directMode=true;createProjectButton.disabled=false;$('managerError').textContent='GitHub რეჟიმი — ადგილობრივი საცავი ჯერ მიუწვდომელია.';}
-
-function cloudStatus(message){$('cloudStatus').textContent=message;}
-function cloudId(id){return typeof id==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(id);}
-function cloudPath(id){if(!cloudId(id))throw Error('პროექტის ID არასწორია');return '/contents/projects/'+encodeURIComponent(id)+'.json';}
-function cloudRevision(){return globalThis.crypto?.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2);}
-function cloudErrorText(e){return e.status===401?'ტოკენი არასწორია ან ვადაგასულია':e.status===403?'წვდომა შეზღუდულია ან API ლიმიტია':e.status===404?'საცავზე წვდომა ვერ დადასტურდა':e.status===409||e.status===422?'GitHub-ის კონფლიქტი — სცადე სინქრონიზაცია ხელახლა':e.message==='Failed to fetch'?'ინტერნეტთან კავშირი ვერ დამყარდა':String(e.message||'სინქრონიზაციის შეცდომა').slice(0,180);}
-async function cloudRequest(path,options={}){
-  if(!cloudToken)throw Error('GitHub არ არის დაკავშირებული');
-  const r=await fetch(CLOUD_ROOT+path,{method:options.method||'GET',headers:{Authorization:'Bearer '+cloudToken,Accept:options.raw?'application/vnd.github.raw+json':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',...(options.body?{'Content-Type':'application/json'}:{})},body:options.body?JSON.stringify(options.body):undefined,cache:'no-store',redirect:'error',credentials:'omit'});
-  if(!r.ok){const e=Error('GitHub HTTP '+r.status);e.status=r.status;throw e;}
-  return r.status===204?null:r.json();
-}
-function cloudEncode(value){
-  const bytes=new TextEncoder().encode(JSON.stringify(value));
-  if(bytes.length>45*1024*1024)throw Error('პროექტი 45 მბ-ზე დიდია — შეამცირე ფოტოები');
-  let binary='';for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384));return btoa(binary);
-}
-function syncTransaction(action){
-  if(directMode)return new Promise((resolve,reject)=>{
-    const requests=[];let result;
-    const copies=[new Map(directRecords),new Map(directMeta)];
-    function store(map){return {get(id){const r={result:structuredClone(map.get(id))};requests.push(r);return r;},put(v){map.set(v.id,structuredClone(v));},delete(id){map.delete(id);}};}
-    try{action(store(copies[0]),store(copies[1]),v=>{result=v;});for(const r of requests)r.onsuccess?.();directRecords.clear();directMeta.clear();for(const [k,v] of copies[0])directRecords.set(k,v);for(const [k,v] of copies[1])directMeta.set(k,v);resolve(result);}catch(e){reject(e);}
-  });
-  return new Promise((resolve,reject)=>{
-    const tx=db.transaction(['projects','cloudMeta'],'readwrite'),p=tx.objectStore('projects'),m=tx.objectStore('cloudMeta');let result;
-    tx.oncomplete=()=>resolve(result);tx.onabort=()=>reject(tx.error||Error('ადგილობრივი საცავის შეცდომა'));tx.onerror=()=>{};
-    try{action(p,m,v=>{result=v;});}catch(e){tx.abort();reject(e);}
-  });
-}
-function syncReadAll(){
-  if(directMode)return Promise.resolve({records:structuredClone([...directRecords.values()]),meta:structuredClone([...directMeta.values()])});
-  return new Promise((resolve,reject)=>{
-    const tx=db.transaction(['projects','cloudMeta'],'readonly'),p=tx.objectStore('projects').getAll(),m=tx.objectStore('cloudMeta').getAll();
-    tx.oncomplete=()=>resolve({records:p.result,meta:m.result});tx.onabort=()=>reject(tx.error);
-  });
-}
-async function localChange(record,id,deleted=false){
-  const changed=await syncTransaction((p,m,done)=>{
-    const old=p.get(id),mr=m.get(id);mr.onsuccess=()=>{
-      const previous=mr.result||{id,sha:null};
-      if(!deleted&&old.result&&JSON.stringify(old.result)===JSON.stringify(record)){done(false);return;}
-      if(deleted)p.delete(id);else p.put(record);
-      m.put({...previous,id,dirty:true,deleted,rev:cloudRevision()});done(true);
-    };
-  });
-  if(changed)scheduleCloud(directMode?100:2500);return true;
-}
-function cloudPlan(local,meta,remote){
-  if(meta?.dirty||(!meta&&local)){
-    if(meta?.deleted&&!remote)return 'ackDelete';
-    if((meta?.sha||null)!==(remote?.sha||null))return 'conflict';
-    return meta?.deleted?'delete':'push';
-  }
-  if(remote&&remote.sha!==meta?.sha)return 'pull';
-  if(!remote&&meta?.sha)return 'remove';
-  return 'none';
-}
-function cloudAck(id,rev,sha,deleted){
-  return syncTransaction((p,m,done)=>{const r=m.get(id);r.onsuccess=()=>{
-    const now=r.result;
-    if(now&&now.rev!==rev){m.put({...now,sha});done(false);return;}
-    if(deleted)m.delete(id);else m.put({id,sha,dirty:false,deleted:false,rev:cloudRevision()});
-    done(true);
-  };});
-}
-function cloudApply(id,expected,record,sha){
-  return syncTransaction((p,m,done)=>{const mr=m.get(id),pr=p.get(id);pr.onsuccess=()=>{
-    const now=mr.result;
-    if((now?.rev||null)!==(expected?.rev||null)||now?.dirty||(!now&&pr.result)){done(false);return;}
-    if(record){p.put(record);m.put({id,sha,dirty:false,deleted:false,rev:cloudRevision()});}
-    else{p.delete(id);m.delete(id);}
-    done(true);
-  };});
-}
-async function cloudList(){
-  const info=await cloudRequest('');
-  if(info.private!==true)throw Error('საცავი Private არ არის — ატვირთვა შეჩერებულია');
-  cloudBranch=info.default_branch||'main';
-  let list;try{list=await cloudRequest('/contents/projects?ref='+encodeURIComponent(cloudBranch));}catch(e){if(e.status!==404)throw e;return [];}
-  if(!Array.isArray(list)||list.length>=1000)throw Error('საცავის სია მეტისმეტად დიდია ან არასწორია');
-  return list.filter(f=>f.type==='file'&&f.name.endsWith('.json')&&cloudId(f.name.slice(0,-5))).map(f=>({id:f.name.slice(0,-5),sha:f.sha}));
-}
-function cloudRecordValid(r,id){return r&&r.id===id&&typeof r.name==='string'&&Array.isArray(r.fields)&&(Array.isArray(r.pages)||Array.isArray(r.shapes));}
-function scheduleCloud(delay=2500){
-  if(!cloudToken)return;clearTimeout(cloudTimer);
-  if(cloudRunning){cloudAgain=true;return;}
-  cloudStatus('შესანახი ცვლილებები…');cloudTimer=setTimeout(()=>runCloud(),delay);
-}
-async function runCloud(){
-  if(!cloudToken||(!db&&!directMode))return false;
-  if(cloudRunning){cloudAgain=true;return false;}
-  clearTimeout(cloudTimer);cloudRunning=true;$('cloudNow').disabled=true;$('cloudDisconnect').disabled=true;cloudStatus('სინქრონიზაცია…');
-  let conflicts=0,pending=0;
-  try{
-    const remote=new Map((await cloudList()).map(r=>[r.id,r]));
-    const {records,meta}=await syncReadAll(),local=new Map(records.map(r=>[r.id,r])),metadata=new Map(meta.map(r=>[r.id,r]));
-    const ids=new Set([...local.keys(),...metadata.keys(),...remote.keys()]);
-    for(const id of ids){
-      const record=local.get(id),m=metadata.get(id),r=remote.get(id),plan=cloudPlan(record,m,r);
-      if(plan==='conflict'){conflicts++;continue;}
-      if(plan==='none')continue;
-      if(plan==='push'){
-        if(!record||!cloudId(id)){conflicts++;continue;}
-        const response=await cloudRequest(cloudPath(id),{method:'PUT',body:{message:'Save project '+id,content:cloudEncode(record),branch:cloudBranch,...(r?{sha:r.sha}:{})}});
-        await cloudAck(id,m?.rev,response.content.sha,false);
-      }else if(plan==='delete'){
-        await cloudRequest(cloudPath(id),{method:'DELETE',body:{message:'Delete project '+id,sha:r.sha,branch:cloudBranch}});
-        await cloudAck(id,m.rev,null,true);
-      }else if(plan==='ackDelete'){await cloudAck(id,m.rev,null,true);}
-      else if(plan==='pull'||plan==='remove'){
-        // Never replace the open drawing behind the user's back.
-        if(current?.id===id){pending++;continue;}
-        let imported=null;
-        if(plan==='pull'){
-          imported=await cloudRequest(cloudPath(id)+'?ref='+encodeURIComponent(cloudBranch),{raw:true});
-          if(!cloudRecordValid(imported,id)){conflicts++;continue;}
-        }
-        if(current?.id===id){pending++;continue;}
-        await cloudApply(id,m,imported,r?.sha||null);
-      }
-    }
-    cloudStatus(conflicts?'კონფლიქტი: '+conflicts+' — ორივე ვერსია დაცულია':pending?'ღია პროექტი შეიცვალა სხვაგან — დახურე და ხელახლა გახსენი':'✓ GitHub სინქრონიზებულია');
-    if($('manager').open)await listProjects();
-    return !conflicts&&!pending;
-  }catch(e){cloudStatus((directMode?'არ არის ატვირთული · ':'ლოკალურად შენახულია · ')+cloudErrorText(e));return false;}
-  finally{cloudRunning=false;$('cloudNow').disabled=false;$('cloudDisconnect').disabled=false;if(cloudAgain){cloudAgain=false;scheduleCloud();}}
-}
-$('cloudSettings').onclick=()=>{$('cloudError').textContent='';$('cloudToken').value='';$('cloudDialog').showModal();};
-$('cloudClose').onclick=()=>$('cloudDialog').close();
-$('cloudDialog').addEventListener('close',()=>{$('cloudToken').value='';});
-$('cloudDisconnect').onclick=()=>{if(cloudRunning)return;if(directMode){$('cloudError').textContent='GitHub რეჟიმში გათიშვამდე შეინახე პროექტები და განაახლე გვერდი.';return;}cloudToken='';clearTimeout(cloudTimer);$('cloudNow').hidden=true;cloudStatus('ლოკალური საცავი');$('cloudDialog').close();};
-$('cloudForm').onsubmit=async e=>{
-  e.preventDefault();if(cloudRunning)return;
-  const token=$('cloudToken').value.trim();if(!token)return;
-  $('cloudConnect').disabled=true;$('cloudError').textContent='მოწმდება…';cloudToken=token;
-  try{await cloudList();if(!db)directReady();$('cloudNow').hidden=false;const ok=await runCloud();if(!ok&&directMode){createProjectButton.disabled=true;throw Error($('cloudStatus').textContent);} $('cloudDialog').close();}
-  catch(err){if(directMode)createProjectButton.disabled=true;cloudToken='';$('cloudNow').hidden=true;$('cloudError').textContent=cloudErrorText(err);cloudStatus('ლოკალური საცავი');}
-  finally{$('cloudConnect').disabled=false;}
-};
-$('cloudNow').onclick=async()=>{if(current&&!await persist())return;await runCloud();};
-window.addEventListener('online',()=>scheduleCloud(100));
-window.addEventListener('focus',()=>{if(cloudToken&&!cloudRunning)scheduleCloud(500);});
-
 async function persist(){
   if(!current)return true;
   try{
     pages[pageIndex]=shapes;const record={...current,shapes:pages[0],pages,pageIndex,fields:contacts.map(id=>$(id).value)};
-    await localChange(record,record.id);return true;
+    await transaction('readwrite',store=>store.put(record));return true;
   }catch{
     const message='პროექტი ვერ შეინახა. შეამოწმე ბრაუზერის თავისუფალი სივრცე.';
     $('managerError').textContent=message;notify(message);return false;
@@ -960,7 +811,7 @@ function activate(record){
   $('manager').close();
 }
 async function listProjects(){
-  const records=directMode?[...directRecords.values()].map(r=>structuredClone(r)):await transaction('readonly',store=>store.getAll());
+  const records=await transaction('readonly',store=>store.getAll());
   $('projectList').replaceChildren();
   for(const record of records.sort((a,b)=>a.name.localeCompare(b.name,'ka'))){
     const row=document.createElement('div');row.className='project-row';
@@ -972,12 +823,12 @@ async function manager(){
   if(current&&!await persist())return;
   $('managerError').textContent='';$('manager').showModal();
   $('closeManager').hidden=!current;
-  try{await listProjects();if(cloudToken)await runCloud();}catch{$('managerError').textContent='შენახული პროექტები ვერ გაიხსნა.'}
+  try{await listProjects();}catch{$('managerError').textContent='შენახული პროექტები ვერ გაიხსნა.'}
 }
 $('createProject').onsubmit=async e=>{
   e.preventDefault();if(deleteBusy)return;const name=projectPrefix()+$('projectName').value.trim();
   const record={id:globalThis.crypto?.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2),name,fields:[],shapes:[],pages:[[]],pageIndex:0};
-  try{await localChange(record,record.id);$('projectName').value='';activate(record)}
+  try{await transaction('readwrite',store=>store.add(record));$('projectName').value='';activate(record)}
   catch{$('managerError').textContent='პროექტის შექმნა ვერ მოხერხდა.'}
 };
 $('manager').oncancel=e=>{if(!current)e.preventDefault()};
@@ -1038,45 +889,27 @@ function handles(){const s=shapes[selected];if(tool!=='select'||!s||s.locked||s.
 function alignMove(g,mx,my){g.guides=[];if(!g.origins.length)return{x:mx,y:my};const o=g.origins[0],s=shapes[o.i],ids=new Set(g.origins.map(o=>o.i));for(const axis of ['x','y']){const dim=axis==='x'?'w':'h',base=o[axis]+(axis==='x'?mx:my);let best=8/zoom,delta=0,guide;for(const [i,t] of shapes.entries()){if(ids.has(i))continue;for(const a of [0,.5,1])for(const b of [0,.5,1]){const target=t[axis]+b*t[dim],d=target-(base+a*s[dim]);if(Math.abs(d)<best){best=Math.abs(d);delta=d;guide=target;}}}if(guide!==undefined){g.guides.push({axis,guide});if(axis==='x')mx+=delta;else my+=delta;}}return{x:mx,y:my};}function drawGuides(){ctx.save();ctx.strokeStyle='#00a58c';ctx.lineWidth=1/zoom;ctx.setLineDash([5/zoom,4/zoom]);for(const g of gesture?.guides||[]){if(g.axis==='x')line(ctx,g.guide,0,g.guide,PAPER.h);else line(ctx,0,g.guide,PAPER.w,g.guide);}ctx.restore();}
 const more=document.createElement('dialog');more.innerHTML='<h2>დამატებითი ხელსაწყოები</h2><div class="choices"><button id="numberAll">ავტომატური ნუმერაცია</button><button id="calcAll">ფართობი / პერიმეტრი</button><button id="saveTemplate">შაბლონის შენახვა</button><button id="loadTemplate">შაბლონის ჩასმა</button><button id="fullScreen">სრული ეკრანი</button><button id="groupAll">დაჯგუფება / დაშლა</button><button id="closeMore">დახურვა</button></div>';document.body.append(more);$('moreTools').onclick=()=>more.showModal();$('closeMore').onclick=()=>more.close();$('numberAll').onclick=()=>{checkpoint();let n=0;for(const s of shapes)if(['window','door'].includes(s.type))s.number=++n;more.close();render();};$('calcAll').onclick=()=>{const items=pages.flat().filter(s=>['window','door'].includes(s.type));const a=items.reduce((v,s)=>v+s.widthMm*s.heightMm/1e6,0),p=items.reduce((v,s)=>v+2*(s.widthMm+s.heightMm)/1000,0);alert('ფართობი: '+a.toFixed(2)+' მ²\nგარე პერიმეტრი: '+p.toFixed(2)+' მ');};$('saveTemplate').onclick=()=>{try{localStorage.setItem('garanti-paper-test-template',JSON.stringify(chosen().map(i=>shapes[i])));notify('შაბლონი შენახულია');more.close();}catch{notify('შენახვა ვერ მოხერხდა');}};$('loadTemplate').onclick=()=>{try{clipboard=JSON.parse(localStorage.getItem('garanti-paper-test-template')||'[]');pasteSelection();more.close();}catch{notify('შაბლონი ვერ გაიხსნა');}};$('fullScreen').onclick=()=>{more.close();if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen?.();};$('groupAll').onclick=()=>{const ids=chosen();if(!ids.length)return;checkpoint();const id=shapes[ids[0]].groupId;const key=id&&ids.every(i=>shapes[i].groupId===id)?null:Date.now().toString();ids.forEach(i=>shapes[i].groupId=key);more.close();render();};
 $('manager').showModal();$('closeManager').hidden=true;
-let localDBState='opening',localDBMessage='',localDBRequest=null;
 const createProjectButton=$('createProject').querySelector('button');
-function setLocalDBState(state,message=''){
-  localDBState=state;localDBMessage=message;
-  if(directMode)return;
-  createProjectButton.disabled=state!=='ready';
-  $('managerError').textContent=message;
-  if(state!=='ready')cloudStatus(state==='blocked'?'საცავის განახლება დაბლოკილია':state==='opening'?'საცავი იტვირთება…':'საცავის შეცდომა');
-}
-function openLocalDB(){
-  if(localDBRequest)return;
-  setLocalDBState('opening','ადგილობრივი საცავი იტვირთება…');
+createProjectButton.disabled=true;
+$('managerError').textContent='ადგილობრივი საცავი იტვირთება…';
+function openLocalProjects(){
   let opening;
-  try{opening=indexedDB.open('GarantiPaperExperiment2026',2);localDBRequest=opening;}
-  catch(e){setLocalDBState('error','ბრაუზერის საცავი მიუწვდომელია: '+e.name);return;}
-  opening.onupgradeneeded=()=>{const d=opening.result;if(!d.objectStoreNames.contains('projects'))d.createObjectStore('projects',{keyPath:'id'});if(!d.objectStoreNames.contains('cloudMeta'))d.createObjectStore('cloudMeta',{keyPath:'id'});};
-  opening.onblocked=()=>setLocalDBState('blocked','დახურე GARANTI Studio-ს ყველა სხვა ჩანართი და ფანჯარა. საცავის განახლება ავტომატურად გაგრძელდება. მონაცემები არ წაშალო.');
+  // Open the existing database at its current version (1 or 2). No upgrade or deletion.
+  try{opening=indexedDB.open('GarantiPaperExperiment2026');}
+  catch(e){$('managerError').textContent='ბრაუზერის საცავი მიუწვდომელია: '+e.name;return;}
+  const watchdog=setTimeout(()=>{if(!db)$('managerError').textContent='საცავის გახსნა ჭიანურდება. დახურე სხვა ჩანართები და განაახლე გვერდი. მონაცემები არ წაშალო.';},6000);
+  opening.onupgradeneeded=()=>{const d=opening.result;if(!d.objectStoreNames.contains('projects'))d.createObjectStore('projects',{keyPath:'id'});};
+  opening.onblocked=()=>{$('managerError').textContent='საცავი დაბლოკილია. დახურე GARANTI Studio-ს სხვა ჩანართები.';};
   opening.onsuccess=async()=>{
-    localDBRequest=null;db=opening.result;
-    db.onversionchange=()=>{db.close();db=null;setLocalDBState('error','საცავი განახლდა სხვა ჩანართში. განაახლე გვერდი (Ctrl+F5).');};
-    db.onclose=()=>{db=null;setLocalDBState('error','ბრაუზერის საცავი დაიხურა. განაახლე გვერდი.');};
-    setLocalDBState('ready');if(directMode)return;cloudStatus(cloudToken?'GitHub დაკავშირებულია':'ლოკალური საცავი');
-    try{await listProjects()}catch{$('managerError').textContent='პროექტები ვერ გაიხსნა.'}
+    clearTimeout(watchdog);db=opening.result;
+    db.onversionchange=()=>{db.close();db=null;createProjectButton.disabled=true;$('managerError').textContent='საცავი შეიცვალა. განაახლე გვერდი.';};
+    db.onclose=()=>{db=null;createProjectButton.disabled=true;$('managerError').textContent='საცავი დაიხურა. განაახლე გვერდი.';};
+    try{await listProjects();createProjectButton.disabled=false;$('managerError').textContent='';}
+    catch(e){$('managerError').textContent='პროექტები ვერ გაიხსნა: '+(e.name||'შეცდომა');}
   };
-  opening.onerror=()=>{localDBRequest=null;setLocalDBState('error','ბრაუზერის საცავი ვერ გაიხსნა ('+(opening.error?.name||'უცნობი შეცდომა')+'). განაახლე გვერდი. მონაცემები არ წაშალო.');};
+  opening.onerror=()=>{clearTimeout(watchdog);$('managerError').textContent='საცავი ვერ გაიხსნა: '+(opening.error?.name||'შეცდომა')+'. მონაცემები არ წაშალო.';};
 }
-async function waitForLocalDB(){
-  if(db)return;
-  if(localDBState==='error')throw Error(localDBMessage);
-  const deadline=Date.now()+12000;
-  while(!db){
-    if(localDBState==='blocked'||localDBState==='error')throw Error(localDBMessage);
-    if(Date.now()>deadline)throw Error('საცავის გახსნა ჭიანურდება. დახურე GARANTI Studio-ს სხვა ჩანართები და განაახლე გვერდი.');
-    await new Promise(resolve=>setTimeout(resolve,150));
-  }
-}
-openLocalDB();
-setTimeout(()=>{if(!db&&!directMode&&localDBState==='opening')setLocalDBState('blocked','ადგილობრივი საცავი ვერ გაიხსნა. GitHub-ის ღილაკით შეგიძლია პირდაპირ დაუკავშირდე პროექტებს. ძველი მონაცემები არ წაშალო.');},5000);
-window.addEventListener('beforeunload',e=>{if(directMode&&(cloudRunning||[...directMeta.values()].some(m=>m.dirty))){e.preventDefault();e.returnValue='';}});
+openLocalProjects();
 new ResizeObserver(render).observe(canvas);
 fit();
 </script>
